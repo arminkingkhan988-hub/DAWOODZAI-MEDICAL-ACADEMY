@@ -17,7 +17,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -34,16 +34,16 @@ jobs:
           FILE=$(find project-src -name gradlew -type f | head -n 1)
 
           if [ -z "$FILE" ]; then
-            echo "ERROR: Gradle wrapper not found!"
+            echo "Gradle wrapper not found!"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Android project found: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
-      - name: Check JSON Files
+      - name: Repair Empty Room Schema Files
         run: |
           python3 - "$PROJECT_DIR" <<'PY'
           import pathlib
@@ -52,41 +52,57 @@ jobs:
 
           root = pathlib.Path(sys.argv[1])
 
-          for file in root.rglob("*.json"):
-              try:
-                  content = file.read_text(encoding="utf-8").strip()
+          for folder in root.rglob("schemas"):
+              for file in folder.glob("*.json"):
+                  content = file.read_text(
+                      encoding="utf-8"
+                  ).strip()
 
                   if not content:
-                      print(f"ERROR: Empty JSON file: {file}")
+                      print("Removing empty schema:", file)
+                      file.unlink()
                       continue
 
-                  json.loads(content)
-                  print(f"Valid JSON: {file}")
-
-              except Exception as error:
-                  print(f"INVALID JSON: {file}")
-                  print(error)
+                  try:
+                      json.loads(content)
+                      print("Valid schema:", file)
+                  except Exception as error:
+                      print("Invalid schema:", file)
+                      raise error
           PY
 
-      - name: Setup Gradle Permissions
+      - name: Generate Debug Keystore
         run: |
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
+          keytool -genkeypair -v \
+            -keystore "$PROJECT_DIR/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build Debug APK
+      - name: Set Gradle Permissions
+        run: |
+          chmod +x "$PROJECT_DIR/gradlew"
+
+      - name: Build Android APK
         run: |
           cd "$PROJECT_DIR"
           ./gradlew --no-daemon clean assembleDebug --stacktrace
 
-      - name: Find Generated APK
+      - name: Verify APK
         run: |
-          find "$PROJECT_DIR" -type f -name "*.apk" -print
+          find "$PROJECT_DIR" \
+            -type f \
+            -name "*.apk" \
+            -print
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DAWOODZAI-MEDICAL-ACADEMY-APK
-          path: |
-            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: project-src/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
