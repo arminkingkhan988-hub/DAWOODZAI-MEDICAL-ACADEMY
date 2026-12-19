@@ -1,0 +1,6 @@
+{
+  "name": "Dawoodzai Medical Academy",
+  "description": "Bilingual Pashto and English offline-first medical, nursing, anatomy, disease, pharmacology, lab, ECG, and clinical education app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
