@@ -34,54 +34,79 @@ jobs:
           FILE=$(find project-src -name gradlew -type f | head -n 1)
 
           if [ -z "$FILE" ]; then
-            echo "Gradle wrapper not found!"
+            echo "ERROR: Gradle wrapper not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project: $PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
 
-      - name: Repair Empty Room Schema Files
+      - name: Repair Room Schema Files
         run: |
-          python3 - "$PROJECT_DIR" <<'PY'
+          python3 - "$PROJECT_DIR" "$GITHUB_WORKSPACE" <<'PY'
           import pathlib
+          import shutil
           import sys
           import json
 
           root = pathlib.Path(sys.argv[1])
+          workspace = pathlib.Path(sys.argv[2])
 
-          for folder in root.rglob("schemas"):
-              for file in folder.glob("*.json"):
-                  content = file.read_text(
-                      encoding="utf-8"
-                  ).strip()
+          source = workspace / "2.json"
 
-                  if not content:
-                      print("Removing empty schema:", file)
+          schema_dirs = list(root.rglob("schemas"))
+
+          if not schema_dirs:
+              app_dir = root / "app"
+              module_dir = app_dir if (app_dir / "build.gradle.kts").exists() else root
+              schema_dirs = [module_dir / "schemas"]
+
+          for schema_dir in schema_dirs:
+              schema_dir.mkdir(parents=True, exist_ok=True)
+
+              target = schema_dir / "2.json"
+
+              if source.exists() and source.stat().st_size > 0:
+                  if not target.exists() or target.stat().st_size == 0:
+                      try:
+                          json.loads(source.read_text(encoding="utf-8"))
+                          shutil.copy2(source, target)
+                          print(f"Restored valid schema: {target}")
+                      except Exception as error:
+                          print(f"Could not restore schema: {error}")
+
+              for file in schema_dir.glob("*.json"):
+                  if file.stat().st_size == 0:
+                      print(f"Removing empty Room schema: {file}")
                       file.unlink()
-                      continue
 
+              for file in schema_dir.glob("*.json"):
                   try:
-                      json.loads(content)
-                      print("Valid schema:", file)
+                      json.loads(file.read_text(encoding="utf-8"))
+                      print(f"Valid schema: {file}")
                   except Exception as error:
-                      print("Invalid schema:", file)
-                      raise error
+                      print(f"Invalid schema: {file}: {error}")
+                      raise
+
           PY
 
       - name: Generate Debug Keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore "$PROJECT_DIR/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$PROJECT_DIR/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          echo "Debug keystore is ready."
 
       - name: Set Gradle Permissions
         run: |
@@ -94,10 +119,18 @@ jobs:
 
       - name: Verify APK
         run: |
-          find "$PROJECT_DIR" \
-            -type f \
-            -name "*.apk" \
-            -print
+          find "$PROJECT_DIR" -type f -name "*.apk" -print
+
+          APK=$(find "$PROJECT_DIR" -type f \
+            -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            exit 1
+          fi
+
+          echo "APK successfully generated:"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
