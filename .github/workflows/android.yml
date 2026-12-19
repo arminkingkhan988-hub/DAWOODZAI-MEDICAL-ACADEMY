@@ -1,0 +1,48 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract project ZIP
+        run: |
+          mkdir -p project-src
+          unzip -q dawoodzai-medical-academy.zip -d project-src
+
+      - name: Find Android project
+        run: |
+          FILE=$(find project-src -name gradlew -type f | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "Gradle wrapper not found inside ZIP"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$FILE")" >> $GITHUB_ENV
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DAWOODZAI-MEDICAL-ACADEMY-APK
+          path: project-src/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
