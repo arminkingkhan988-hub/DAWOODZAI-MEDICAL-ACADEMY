@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build DAWOODZAI Medical Academy APK
 
 on:
   workflow_dispatch:
@@ -6,43 +6,87 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Extract project ZIP
+      - name: Extract Project ZIP
         run: |
           mkdir -p project-src
           unzip -q dawoodzai-medical-academy.zip -d project-src
 
-      - name: Find Android project
+      - name: Find Android Project
         run: |
           FILE=$(find project-src -name gradlew -type f | head -n 1)
+
           if [ -z "$FILE" ]; then
-            echo "Gradle wrapper not found inside ZIP"
+            echo "ERROR: Gradle wrapper not found!"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$FILE")" >> $GITHUB_ENV
 
-      - name: Build APK
+          PROJECT_DIR=$(dirname "$FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Android project found: $PROJECT_DIR"
+
+      - name: Check JSON Files
+        run: |
+          python3 - "$PROJECT_DIR" <<'PY'
+          import pathlib
+          import sys
+          import json
+
+          root = pathlib.Path(sys.argv[1])
+
+          for file in root.rglob("*.json"):
+              try:
+                  content = file.read_text(encoding="utf-8").strip()
+
+                  if not content:
+                      print(f"ERROR: Empty JSON file: {file}")
+                      continue
+
+                  json.loads(content)
+                  print(f"Valid JSON: {file}")
+
+              except Exception as error:
+                  print(f"INVALID JSON: {file}")
+                  print(error)
+          PY
+
+      - name: Setup Gradle Permissions
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Build Debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon clean assembleDebug --stacktrace
+
+      - name: Find Generated APK
+        run: |
+          find "$PROJECT_DIR" -type f -name "*.apk" -print
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DAWOODZAI-MEDICAL-ACADEMY-APK
-          path: project-src/**/build/outputs/apk/debug/*.apk
+          path: |
+            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
