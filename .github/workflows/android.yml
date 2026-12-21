@@ -1,115 +1,113 @@
 name: Build DAWOODZAI Medical Academy APK
 
 on:
-workflow_dispatch:
-push:
-branches:
-- main
+  workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
-contents: read
+  contents: read
 
 jobs:
-build:
-name: Build Android APK
-runs-on: ubuntu-latest
+  build:
+    name: Build Android Application
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Checkout Repository
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-  - name: Setup Java 17
-    uses: actions/setup-java@v4
-    with:
-      distribution: temurin
-      java-version: '17'
-      cache: gradle
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-  - name: Prepare Android Project
-    shell: bash
-    run: |
-      set -e
+      - name: Extract Android Project
+        shell: bash
+        run: |
+          set -e
 
-      mkdir -p project-src
+          mkdir -p project-src
 
-      if [ -f "./gradlew" ]; then
-        PROJECT_DIR="."
-      else
-        ZIP_FILE=""
-
-        if [ -f "DAWOODZAY-MEDICAL-ACADEMY.zip" ]; then
           ZIP_FILE="DAWOODZAY-MEDICAL-ACADEMY.zip"
-        elif [ -f "dawoodzai-medical-academy.zip" ]; then
-          ZIP_FILE="dawoodzai-medical-academy.zip"
-        fi
 
-        if [ -n "$ZIP_FILE" ]; then
-          unzip -q "$ZIP_FILE" -d project-src
-        fi
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found!"
+            exit 1
+          fi
 
-        GRADLEW=$(find project-src -type f -name gradlew | head -n 1)
+          unzip -oq "$ZIP_FILE" -d project-src
 
-        if [ -z "$GRADLEW" ]; then
-          echo "ERROR: Android Gradle project not found."
-          find . -maxdepth 4 -type f | head -150
-          exit 1
-        fi
+          echo "ZIP extracted successfully."
 
-        PROJECT_DIR=$(dirname "$GRADLEW")
-      fi
+      - name: Locate Android Project
+        shell: bash
+        run: |
+          set -e
 
-      PROJECT_DIR=$(realpath "$PROJECT_DIR")
+          PROJECT_DIR=""
 
-      echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          while IFS= read -r FILE; do
+            DIR=$(dirname "$FILE")
 
-      echo "Android project found:"
-      echo "$PROJECT_DIR"
+            if [ -d "$DIR/app" ] && \
+              { [ -f "$DIR/settings.gradle" ] || [ -f "$DIR/settings.gradle.kts" ]; }; then
+              PROJECT_DIR="$DIR"
+              break
+            fi
+          done < <(find project-src -name gradlew -type f)
 
-      if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-        echo "ERROR: settings.gradle file is missing."
-        exit 1
-      fi
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Complete Android project not found."
+            echo "Project files:"
+            find project-src -maxdepth 5 -type f | head -200
+            exit 1
+          fi
 
-      if [ ! -d "$PROJECT_DIR/app" ]; then
-        echo "ERROR: app folder is missing."
-        exit 1
-      fi
+          PROJECT_DIR=$(realpath "$PROJECT_DIR")
 
-  - name: Setup Gradle Permissions
-    run: |
-      chmod +x "$PROJECT_DIR/gradlew"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-  - name: Build Android APK
-    run: |
-      cd "$PROJECT_DIR"
+          echo "Android project:"
+          echo "$PROJECT_DIR"
 
-      ./gradlew \
-        --no-daemon \
-        clean \
-        assembleDebug \
-        --stacktrace
+      - name: Prepare Gradle
+        run: |
+          chmod +x "$PROJECT_DIR/gradlew"
 
-  - name: Collect APK
-    run: |
-      mkdir -p apk-output
+      - name: Build Android App
+        run: |
+          cd "$PROJECT_DIR"
 
-      find "$PROJECT_DIR" \
-        -type f \
-        -path "*/build/outputs/apk/debug/*.apk" \
-        -exec cp {} apk-output/ \;
+          ./gradlew \
+            --no-daemon \
+            clean \
+            assembleDebug \
+            --stacktrace
 
-      if [ -z "$(ls -A apk-output)" ]; then
-        echo "ERROR: APK was not generated."
-        exit 1
-      fi
+      - name: Verify APK
+        run: |
+          mkdir -p apk-output
 
-      echo "APK files:"
-      ls -lh apk-output
+          find "$PROJECT_DIR" \
+            -type f \
+            -name "*.apk" \
+            -path "*/build/outputs/apk/debug/*" \
+            -exec cp {} apk-output/ \;
 
-  - name: Upload APK
-    uses: actions/upload-artifact@v4
-    with:
-      name: DAWOODZAI-MEDICAL-ACADEMY-APK
-      path: apk-output/*.apk
-      if-no-files-found: error
-      retention-days: 30
+          if [ -z "$(ls -A apk-output)" ]; then
+            echo "ERROR: APK not generated!"
+            exit 1
+          fi
+
+          ls -lh apk-output
+
+      - name: Upload Final APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DAWOODZAI-MEDICAL-ACADEMY-APK
+          path: apk-output/*.apk
+          if-no-files-found: error
+          retention-days: 30
